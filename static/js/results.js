@@ -14,16 +14,17 @@
  * @module results
  */
 
-import { request, requestFile, pollJob } from './api-client.js';
+import { request, requestFile, pollJob } from './api-client.js?v=4';
 import {
   getReferenceId, getSensitivity, setSensitivity,
   getResults, setResults, addResult, subscribe,
-} from './state.js';
+} from './state.js?v=4';
 
 const MAX_IMAGES = 3;
 
 // ── DOM refs ─────────────────────────────────────────────────────────────────
 const dropZone     = document.getElementById('inspect-drop-zone');
+const browseBtn    = document.getElementById('inspect-browse-btn');
 const fileInput    = document.getElementById('inspect-file-input');
 const resultsGrid  = document.getElementById('inspect-results');
 const errorDiv     = document.getElementById('inspect-error');
@@ -362,14 +363,22 @@ subscribe('results', results => _renderDebugPanel(results));
 
 // ── Event wiring ──────────────────────────────────────────────────────────────
 
-// Drop zone — click delegates to hidden file input.
-dropZone?.addEventListener('click', e => {
-  if (e.target !== fileInput) fileInput?.click();
+function openInspectPicker() {
+  if (!fileInput) return;
+  fileInput.value = '';
+  fileInput.click();
+}
+
+browseBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openInspectPicker();
 });
+
+dropZone?.addEventListener('click', () => openInspectPicker());
 dropZone?.addEventListener('keydown', e => {
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
-    fileInput?.click();
+    openInspectPicker();
   }
 });
 
@@ -384,8 +393,8 @@ dropZone?.addEventListener('dragover', e => {
   e.preventDefault();
   dropZone.classList.add('dragover');
 });
-dropZone?.addEventListener('dragleave', () => {
-  dropZone.classList.remove('dragover');
+dropZone?.addEventListener('dragleave', e => {
+  if (!dropZone.contains(e.relatedTarget)) dropZone.classList.remove('dragover');
 });
 dropZone?.addEventListener('drop', e => {
   e.preventDefault();

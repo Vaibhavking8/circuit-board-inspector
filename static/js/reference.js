@@ -1,138 +1,230 @@
 /**
- * reference.js — reference image upload, preview, and load saved setup.
- *
- * Handles drag-and-drop and click-to-browse for the reference image.
- * Validates file client-side (type, rough size) before uploading.
- * On success, updates state and shows the preview.
- * On error, shows a message and keeps the previous reference if any.
+ * reference.js — reference image upload, preview, and state management.
  * @module reference
  */
 
-import { requestFile } from './api-client.js';
+import { requestFile } from './api-client.js?v=4';
 import {
-  setReferenceId, setReferenceSize, getReferenceId, getParts, setParts,
-} from './state.js';
+  setReferenceId, setReferenceSize, setReferenceImageUrl,
+  getReferenceId, getParts, setParts,
+} from './state.js?v=4';
 
-const MAX_CLIENT_SIZE_MB = 30;  // soft client-side cap (server enforces 25 MB)
-const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/bmp', 'image/webp', 'image/tiff'];
+const MAX_BYTES = 25 * 1024 * 1024; // keep in sync with server limit
+const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/bmp', 'image/webp'];
 
-// ── DOM references ──────────────────────────────────────────────────────────
-const dropZone    = document.getElementById('reference-drop-zone');
-const fileInput   = document.getElementById('reference-file-input');
-const previewArea = document.getElementById('reference-preview');
-const previewImg  = document.getElementById('reference-img');
-const infoSpan    = document.getElementById('reference-info');
-const errorDiv    = document.getElementById('reference-error');
-const btnChange   = document.getElementById('btn-change-reference');
-const btnNext     = document.getElementById('btn-next-to-annotate');
+const TITLES = {
+  idle: 'Drop your reference photo here',
+  dragover: 'Release to upload',
+  uploading: 'Checking your image...',
+  error: 'That did not work',
+};
 
-// ── Helpers ─────────────────────────────────────────────────────────────────
+// ── DOM ─────────────────────────────────────────────────────────────────────
+const dropZone     = document.getElementById('reference-drop-zone');
+const dzTitle      = document.getElementById('dz-title');
+const dzProgress   = document.getElementById('dz-progress');
+const browseBtn    = document.getElementById('browse-btn');
+const fileInput    = document.getElementById('reference-file-input');
+const previewArea  = document.getElementById('reference-preview');
+const previewImg   = document.getElementById('reference-img');
+const filenameSpan = document.getElementById('reference-filename');
+const chipDims     = document.getElementById('chip-dims');
+const chipSize     = document.getElementById('chip-size');
+const chipType     = document.getElementById('chip-type');
+const errorEl      = document.getElementById('reference-error');
+const btnChange    = document.getElementById('btn-change-reference');
+const btnRemove    = document.getElementById('btn-remove-reference');
+const btnNext      = document.getElementById('btn-next-to-annotate');
+const nextHelper   = document.getElementById('next-helper');
 
-function showError(msg) {
-  if (!errorDiv) return;
-  errorDiv.textContent = msg;
-  errorDiv.classList.remove('hidden');
+let objectUrl = null;
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function formatBytes(n) {
+  return n < 1024 * 1024
+    ? `${Math.max(1, Math.round(n / 1024))} KB`
+    : `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function clearError() {
-  if (errorDiv) errorDiv.classList.add('hidden');
+function detectTypeLabel(file) {
+  if (file.type === 'image/png' || /\.png$/i.test(file.name)) return 'PNG';
+  if (file.type === 'image/webp' || /\.webp$/i.test(file.name)) return 'WebP';
+  if (file.type === 'image/bmp' || /\.bmp$/i.test(file.name)) return 'BMP';
+  return 'JPEG';
 }
 
-function showPreview(src, label) {
-  if (!previewImg || !previewArea) return;
-  previewImg.src = src;
-  if (infoSpan) infoSpan.textContent = label;
-  previewArea.classList.remove('hidden');
-  if (dropZone) dropZone.classList.add('hidden');
+function setState(state) {
+  if (dropZone) {
+    dropZone.dataset.state = state;
+    dropZone.hidden = state === 'ready';
+    dropZone.classList.toggle('dragover', state === 'dragover');
+    dropZone.classList.toggle('uploading', state === 'uploading');
+    dropZone.classList.toggle('has-error', state === 'error');
+  }
+  if (previewArea) previewArea.hidden = state !== 'ready';
+  if (dzProgress) dzProgress.hidden = state !== 'uploading';
+  if (dzTitle) dzTitle.textContent = TITLES[state] || TITLES.idle;
+  if (errorEl && state !== 'error') errorEl.hidden = true;
+  if (btnNext) btnNext.disabled = state !== 'ready';
+  if (nextHelper) {
+    nextHelper.textContent = state === 'ready'
+      ? 'Looks good. Next, draw a box around each part.'
+      : 'Upload a reference photo to continue.';
+  }
+}
+
+function fail(message) {
+  setState('error');
+  if (errorEl) {
+    errorEl.textContent = message;
+    errorEl.hidden = false;
+  }
+  if (browseBtn) browseBtn.textContent = 'choose another file';
+}
+
+function releaseObjectUrl() {
+  if (objectUrl) {
+    URL.revokeObjectURL(objectUrl);
+    objectUrl = null;
+  }
+}
+
+function showToast(msg, type = '') {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+  const t = document.createElement('div');
+  t.className = 'toast' + (type ? ` toast-${type}` : '');
+  t.textContent = msg;
+  container.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
 }
 
 function validateFile(file) {
-  if (!ACCEPTED_TYPES.includes(file.type)) {
-    throw new Error(`Unsupported file type "${file.type}". Please upload a JPEG, PNG, BMP, WebP, or TIFF image.`);
+  const okType = ACCEPTED_TYPES.includes(file.type)
+    || file.type.startsWith('image/')
+    || /\.(jpe?g|png|bmp|webp)$/i.test(file.name);
+  if (!okType) {
+    throw new Error('Please choose a JPEG, PNG, BMP, or WebP photo.');
   }
-  const mb = file.size / 1_048_576;
-  if (mb > MAX_CLIENT_SIZE_MB) {
-    throw new Error(`File is too large (${mb.toFixed(1)} MB). Maximum size is 25 MB.`);
+  if (file.size > MAX_BYTES) {
+    throw new Error(`That file is ${formatBytes(file.size)}. The limit is 25 MB.`);
   }
 }
 
 async function uploadFile(file) {
-  clearError();
+  if (!file) return;
   try {
     validateFile(file);
   } catch (err) {
-    showError(err.message);
+    fail(err.message);
     return;
   }
 
-  // If parts exist, confirm before replacing
   if (getReferenceId() && getParts().length > 0) {
-    if (!confirm('Replacing the reference image will clear all annotated parts. Continue?')) return;
+    if (!confirm('Replacing the reference will clear all annotated parts. Continue?')) return;
     setParts([]);
   }
 
-  // Show loading state
-  if (dropZone) dropZone.setAttribute('aria-busy', 'true');
+  setState('uploading');
 
   try {
     const data = await requestFile('/api/reference', file);
     const { reference_id, width, height } = data;
+
+    releaseObjectUrl();
+    objectUrl = URL.createObjectURL(file);
+
     setReferenceId(reference_id);
     setReferenceSize({ width, height });
+    setReferenceImageUrl(objectUrl);
 
-    // Show preview using object URL
-    const url = URL.createObjectURL(file);
-    showPreview(url, `${file.name} — ${width}×${height} px`);
-    clearError();
+    if (previewImg) {
+      previewImg.src = objectUrl;
+      previewImg.alt = `Reference board — ${file.name}`;
+    }
+    if (filenameSpan) filenameSpan.textContent = file.name;
+    if (chipDims) chipDims.textContent = `${width} × ${height} px`;
+    if (chipSize) chipSize.textContent = formatBytes(file.size);
+    if (chipType) chipType.textContent = detectTypeLabel(file);
+    if (browseBtn) browseBtn.textContent = 'browse files';
+
+    setState('ready');
+    showToast('Reference uploaded ✓', 'ok');
   } catch (err) {
-    showError(err.message);
-    // Keep previous reference in state (do not reset)
-  } finally {
-    if (dropZone) dropZone.removeAttribute('aria-busy');
+    fail(err && err.message ? err.message : 'Something went wrong. Please try again.');
   }
 }
 
-// ── Event wiring ─────────────────────────────────────────────────────────────
+export function resetReference() {
+  releaseObjectUrl();
+  if (fileInput) fileInput.value = '';
+  if (previewImg) previewImg.removeAttribute('src');
+  if (browseBtn) browseBtn.textContent = 'browse files';
+  setReferenceId(null);
+  setReferenceSize(null);
+  setReferenceImageUrl(null);
+  setParts([]);
+  setState('idle');
+}
 
-// Click anywhere in drop zone → trigger file input
-dropZone?.addEventListener('click', e => {
-  if (e.target !== fileInput) fileInput?.click();
+// ── Event wiring ──────────────────────────────────────────────────────────────
+
+function openPicker() {
+  if (!fileInput) return;
+  fileInput.value = '';
+  fileInput.click();
+}
+
+browseBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openPicker();
 });
 
-// Keyboard: Enter/Space on drop zone
-dropZone?.addEventListener('keydown', e => {
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput?.click(); }
+dropZone?.addEventListener('click', () => openPicker());
+
+dropZone?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    openPicker();
+  }
 });
 
-// File input change
+btnChange?.addEventListener('click', () => openPicker());
+btnRemove?.addEventListener('click', () => resetReference());
+
 fileInput?.addEventListener('change', () => {
   const file = fileInput.files?.[0];
   if (file) uploadFile(file);
-  fileInput.value = '';  // allow re-selecting same file
+  fileInput.value = '';
 });
 
 // Drag and drop
-dropZone?.addEventListener('dragover', e => {
+dropZone?.addEventListener('dragenter', (e) => {
   e.preventDefault();
-  dropZone.classList.add('dragover');
+  if (dropZone.dataset.state !== 'uploading') setState('dragover');
 });
-dropZone?.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
-dropZone?.addEventListener('drop', e => {
+dropZone?.addEventListener('dragover', (e) => {
   e.preventDefault();
-  dropZone.classList.remove('dragover');
+});
+dropZone?.addEventListener('dragleave', (e) => {
+  if (!dropZone.contains(e.relatedTarget) && dropZone.dataset.state === 'dragover') {
+    setState('idle');
+  }
+});
+dropZone?.addEventListener('drop', (e) => {
+  e.preventDefault();
+  if (dropZone.dataset.state === 'uploading') return;
   const file = e.dataTransfer?.files?.[0];
   if (file) uploadFile(file);
+  else setState('idle');
 });
 
-// "Change" button — show drop zone again
-btnChange?.addEventListener('click', () => {
-  previewArea?.classList.add('hidden');
-  dropZone?.classList.remove('hidden');
-  fileInput?.click();
+// Dropping outside any zone must not navigate away.
+['dragover', 'drop'].forEach((evt) => {
+  window.addEventListener(evt, (e) => e.preventDefault());
 });
 
-// Export init function for main.js to call
-export function initReference() {
-  // Nothing extra to initialise — event listeners are registered above.
-  // main.js imports this module to ensure it's loaded.
-}
+setState('idle');
+
+export function initReference() { /* listeners attached above */ }

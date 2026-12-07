@@ -1,129 +1,286 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
   <title>BoardInspect</title>
-  <link rel="stylesheet" href="css/styles.css" />
+  <script>
+  /* Runs before first paint (classic script). Sets data-theme from saved choice or OS preference. */
+  (function () {
+    var theme = null;
+    try { theme = localStorage.getItem("boardinspect.theme") || localStorage.getItem("bi-theme"); } catch (e) {}
+    if (theme !== "light" && theme !== "dark") {
+      theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.setAttribute("data-theme", theme);
+  })();
+  </script>
+  <link rel="stylesheet" href="/css/styles.css?v=4" />
 </head>
 <body>
-  <header class="app-header">
-    <span class="app-logo">🔍</span>
-    <h1 class="app-title">BoardInspect</h1>
-    <p class="app-subtitle">Offline PCB component checker</p>
-  </header>
 
-  <nav class="stepper" aria-label="Steps">
-    <button class="step-btn active" id="step-btn-1" aria-current="step" disabled>
-      <span class="step-num">1</span>
-      <span class="step-label">Reference</span>
+<header class="hd" id="app-header">
+  <div class="br">
+    <svg width="36" height="36" viewBox="0 0 32 32" role="img" aria-label="BoardInspect logo">
+      <defs>
+        <linearGradient id="logo-g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#6366f1"/>
+          <stop offset="1" stop-color="#4338ca"/>
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="9" fill="url(#logo-g)"/>
+      <circle cx="14" cy="14" r="6" fill="none" stroke="#fff" stroke-width="2.4"/>
+      <path d="M18.5 18.5L24 24" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M9 14h3l1.5-2.5L15 16l1-2h2" fill="none" stroke="#c7d2fe" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>BoardInspect</span>
+  </div>
+  <div class="rt">
+    <span class="pill" aria-label="Running offline">
+      <span class="dot" aria-hidden="true"></span>
+      <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="5" y="11" width="14" height="9" rx="2"/>
+        <path d="M8 11V8a4 4 0 0 1 8 0v3"/>
+      </svg>
+      <span class="txt">Offline</span>
+    </span>
+    <button type="button" class="ib" id="theme-toggle" aria-label="Switch to dark theme" title="Toggle theme">
+      <svg class="ico moon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>
+      </svg>
+      <svg class="ico sun" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/>
+      </svg>
     </button>
-    <div class="step-connector" aria-hidden="true"></div>
-    <button class="step-btn" id="step-btn-2" disabled>
-      <span class="step-num">2</span>
-      <span class="step-label">Name Parts</span>
-    </button>
-    <div class="step-connector" aria-hidden="true"></div>
-    <button class="step-btn" id="step-btn-3" disabled>
-      <span class="step-num">3</span>
-      <span class="step-label">Inspect</span>
-    </button>
-  </nav>
+    <button type="button" class="gh" id="start-over">Start over</button>
+  </div>
+</header>
 
-  <main class="app-main">
-    <!-- Step 1: Upload reference image -->
-    <section id="step-reference" class="step-section active" aria-label="Step 1: Upload Reference">
-      <h2>Upload Reference Image</h2>
-      <p class="step-description">Upload a photo of a <strong>complete, good board</strong> to use as the reference.</p>
+<nav class="stw" aria-label="Progress">
+  <ol class="st">
+    <li class="step is-current" id="step-btn-1" aria-current="step">
+      <button type="button" class="step-trigger" data-step="1" disabled>
+        <span class="sc">
+          <span class="num">1</span>
+          <svg class="chk ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12.5l4.5 4.5L19 7.5"/>
+          </svg>
+        </span>
+        <span class="lbl">
+          <span class="sl">Reference</span>
+          <span class="sh">Upload a good board</span>
+        </span>
+      </button>
+    </li>
+    <li class="cn" id="connector-1-2" aria-hidden="true"></li>
+    <li class="step" id="step-btn-2">
+      <button type="button" class="step-trigger" data-step="2" disabled>
+        <span class="sc">
+          <span class="num">2</span>
+          <svg class="chk ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12.5l4.5 4.5L19 7.5"/>
+          </svg>
+        </span>
+        <span class="lbl">
+          <span class="sl">Name parts</span>
+          <span class="sh">Draw and label</span>
+        </span>
+      </button>
+    </li>
+    <li class="cn" id="connector-2-3" aria-hidden="true"></li>
+    <li class="step" id="step-btn-3">
+      <button type="button" class="step-trigger" data-step="3" disabled>
+        <span class="sc">
+          <span class="num">3</span>
+          <svg class="chk ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12.5l4.5 4.5L19 7.5"/>
+          </svg>
+        </span>
+        <span class="lbl">
+          <span class="sl">Inspect</span>
+          <span class="sh">Check new boards</span>
+        </span>
+      </button>
+    </li>
+  </ol>
+</nav>
 
-      <div id="reference-drop-zone" class="drop-zone" role="button" tabindex="0"
-           aria-label="Drop reference image here or click to browse">
-        <div class="drop-zone-inner">
-          <span class="drop-icon" aria-hidden="true">📷</span>
-          <p class="drop-text">Drag &amp; drop a JPEG or PNG here</p>
-          <p class="drop-subtext">or <span class="link-text">click to browse</span></p>
-          <input type="file" id="reference-file-input" accept="image/*" class="visually-hidden"
-                 aria-label="Choose reference image file" />
+<main class="mn" id="main">
+
+  <!-- ── STEP 1: Upload Reference ─────────────────────────── -->
+  <section id="step-reference" class="step-section active" aria-label="Step 1: Upload Reference">
+    <h1 class="t">Upload reference image</h1>
+    <p class="sub">Add a photo of a <strong>complete, good board</strong>. Every other photo is checked against it.</p>
+
+    <section class="cd">
+      <input type="file" id="reference-file-input" accept="image/jpeg,image/png,image/bmp,image/webp" hidden />
+
+      <!-- Drop target. States: idle | dragover | uploading | error (ready hides it). -->
+      <div class="dz" id="reference-drop-zone" data-state="idle" role="button" tabindex="0"
+           aria-label="Drop reference photo here, or browse files">
+        <div class="ic" aria-hidden="true">
+          <svg class="ico" width="34" height="34" viewBox="0 0 24 24">
+            <path d="M12 16V5m0 0l-4 4m4-4l4 4M5 19h14"/>
+          </svg>
+        </div>
+        <p class="dt" id="dz-title">Drop your reference photo here</p>
+        <p class="or">or <button type="button" class="lk" id="browse-btn">browse files</button></p>
+        <p class="mt" id="dz-meta">JPEG, PNG, BMP, or WebP, up to 25 MB</p>
+        <div class="bar" id="dz-progress" role="progressbar" aria-label="Uploading reference image" hidden><span></span></div>
+        <p class="err" id="reference-error" role="alert" hidden></p>
+      </div>
+
+      <!-- Shown once an image is accepted. -->
+      <div class="pv" id="reference-preview" hidden aria-live="polite">
+        <div class="fr">
+          <img id="reference-img" alt="Preview of the reference board" />
+        </div>
+        <div>
+          <span class="okb">
+            <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12.5l4.5 4.5L19 7.5"/>
+            </svg>
+            Image ready
+          </span>
+          <p class="fn" id="reference-filename"></p>
+          <div class="chips">
+            <span class="ch" id="chip-dims"></span>
+            <span class="ch" id="chip-size"></span>
+            <span class="ch" id="chip-type"></span>
+          </div>
+          <div class="row">
+            <button type="button" class="bs" id="btn-change-reference">Replace image</button>
+            <button type="button" class="bd" id="btn-remove-reference">Remove</button>
+          </div>
         </div>
       </div>
 
-      <div id="reference-preview" class="preview-area hidden" aria-live="polite">
-        <img id="reference-img" src="" alt="Reference board preview" class="preview-image" />
-        <div class="preview-meta">
-          <span id="reference-info"></span>
-          <button id="btn-change-reference" class="btn-secondary btn-sm">Change</button>
-        </div>
-      </div>
+      <ul class="tp">
+        <li>
+          <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/>
+          </svg>
+          Even, good lighting
+        </li>
+        <li>
+          <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/>
+          </svg>
+          Whole board in frame
+        </li>
+        <li>
+          <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8h3l2-2h6l2 2h3v11H4z"/>
+            <circle cx="12" cy="13" r="3.5"/>
+          </svg>
+          Same camera setup every time
+        </li>
+      </ul>
 
-      <div id="reference-error" class="error-banner hidden" role="alert" aria-live="assertive"></div>
-
-      <div class="step-actions">
-        <button id="btn-next-to-annotate" class="btn-primary" disabled>
-          Next: Name Parts →
+      <div class="ac">
+        <button type="button" class="bp" id="btn-next-to-annotate" disabled>
+          Next: name parts
+          <svg class="ico arrow" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12h14m-5-5l5 5-5 5"/>
+          </svg>
         </button>
+        <span class="hp" id="next-helper" aria-live="polite">Upload a reference photo to continue.</span>
       </div>
     </section>
+  </section>
 
-    <!-- Step 2: Annotate parts -->
-    <section id="step-annotate" class="step-section hidden" aria-label="Step 2: Name Parts">
-      <h2>Name the Parts</h2>
-      <p class="step-description">Draw a box around each component and give it a name.</p>
+  <!-- ── STEP 2: Name Parts ───────────────────────────────── -->
+  <section id="step-annotate" class="step-section hidden" aria-label="Step 2: Name Parts">
+    <h1 class="t">Name the parts</h1>
+    <p class="sub">Click and drag to draw a box around each component on the reference board, then give it a name.</p>
 
+    <section class="cd">
       <div class="annotate-layout">
         <div class="canvas-container">
           <canvas id="annotation-canvas" tabindex="0"
-                  aria-label="Reference image annotation canvas — draw boxes around parts"></canvas>
+                  aria-label="Reference image — draw boxes around components"></canvas>
         </div>
         <aside class="parts-sidebar">
-          <h3>Parts <span id="parts-count" class="badge">0</span></h3>
-          <ul id="parts-list" class="parts-list" aria-label="Annotated parts list"></ul>
-          <p id="parts-hint" class="hint-text">Click and drag on the image to draw a part box.</p>
+          <h2 class="sidebar-title">
+            Parts
+            <span id="parts-count" class="badge">0</span>
+          </h2>
+          <ul id="parts-list" class="parts-list" aria-label="Annotated parts"></ul>
+          <p id="parts-hint" class="hint-text">
+            Draw a box on the image to add a part.
+          </p>
         </aside>
       </div>
 
-      <div id="annotate-error" class="error-banner hidden" role="alert" aria-live="assertive"></div>
-
-      <div class="step-actions">
-        <button id="btn-back-to-reference" class="btn-secondary">← Back</button>
-        <button id="btn-calibrate" class="btn-primary" disabled>
-          Calibrate &amp; Continue →
-        </button>
-      </div>
+      <p id="annotate-error" class="err hidden" role="alert" aria-live="assertive"></p>
 
       <div id="calibrate-progress" class="progress-area hidden" aria-live="polite">
-        <p>Calibrating parts… <span id="calibrate-status">0 / 0</span></p>
-        <progress id="calibrate-bar" value="0" max="100"></progress>
+        <div class="progress-label">
+          <span>Calibrating parts…</span>
+          <span id="calibrate-status">0%</span>
+        </div>
+        <div class="bar bar-full"><span id="calibrate-bar" style="width: 0%"></span></div>
+      </div>
+
+      <div class="ac">
+        <button type="button" class="bs" id="btn-back-to-reference">
+          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19 12H5m5-5l-5 5 5 5"/>
+          </svg>
+          Back
+        </button>
+        <button type="button" class="bp" id="btn-calibrate" disabled>
+          Calibrate &amp; continue
+          <svg class="ico arrow" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12h14m-5-5l5 5-5 5"/>
+          </svg>
+        </button>
+        <span class="hp" id="calibrate-helper" aria-live="polite">Add at least one part to continue.</span>
       </div>
     </section>
+  </section>
 
-    <!-- Step 3: Inspect -->
-    <section id="step-inspect" class="step-section hidden" aria-label="Step 3: Inspect">
-      <h2>Inspect Board Photos</h2>
-      <p class="step-description">Upload 1–3 inspection photos of the same board type.</p>
+  <!-- ── STEP 3: Inspect ───────────────────────────────────── -->
+  <section id="step-inspect" class="step-section hidden" aria-label="Step 3: Inspect">
+    <h1 class="t">Inspect board photos</h1>
+    <p class="sub">Upload 1–3 photos of the same board. Missing parts are highlighted as each image finishes.</p>
 
-      <div id="inspect-drop-zone" class="drop-zone" role="button" tabindex="0"
-           aria-label="Drop inspection images here or click to browse">
-        <div class="drop-zone-inner">
-          <span class="drop-icon" aria-hidden="true">🔎</span>
-          <p class="drop-text">Drag &amp; drop up to 3 images</p>
-          <p class="drop-subtext">or <span class="link-text">click to browse</span></p>
-          <input type="file" id="inspect-file-input" accept="image/*" multiple
-                 class="visually-hidden" aria-label="Choose inspection image files" />
+    <section class="cd">
+      <input type="file" id="inspect-file-input" accept="image/jpeg,image/png,image/bmp,image/webp" multiple hidden />
+
+      <div class="dz" id="inspect-drop-zone" data-state="idle" role="button" tabindex="0"
+           aria-label="Drop inspection images here, or browse files">
+        <div class="ic" aria-hidden="true">
+          <svg class="ico" width="34" height="34" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.5-3.5M11 8v6M8 11h6"/>
+          </svg>
         </div>
+        <p class="dt">Drop inspection photos here</p>
+        <p class="or">or <button type="button" class="lk" id="inspect-browse-btn">browse files</button> — up to 3 images</p>
+        <p class="mt">JPEG, PNG, BMP, or WebP · Max 3 images per batch</p>
       </div>
 
+      <p id="inspect-error" class="err hidden" role="alert" aria-live="assertive"></p>
+
+      <div id="results-summary" class="results-summary hidden" aria-live="polite"></div>
       <div id="inspect-results" class="results-grid" aria-live="polite" aria-label="Inspection results"></div>
 
-      <div id="inspect-error" class="error-banner hidden" role="alert" aria-live="assertive"></div>
-
-      <div class="step-actions">
-        <button id="btn-back-to-annotate" class="btn-secondary">← Back</button>
-        <button id="btn-inspect-again" class="btn-secondary hidden">Inspect More</button>
+      <div class="ac inspect-actions">
+        <button type="button" class="bs" id="btn-back-to-annotate">
+          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19 12H5m5-5l-5 5 5 5"/>
+          </svg>
+          Back
+        </button>
 
         <div class="sensitivity-row">
           <label for="sensitivity-slider" class="sensitivity-label">
             Sensitivity
-            <span class="sensitivity-hint">(lenient ← → strict)</span>
+            <span class="sensitivity-hint">lenient ← → strict</span>
           </label>
           <input type="range" id="sensitivity-slider" min="0" max="100" value="50"
                  aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"
@@ -132,18 +289,33 @@
         </div>
       </div>
 
-      <div id="debug-panel" class="debug-panel hidden">
-        <button id="btn-toggle-debug" class="btn-ghost btn-sm">▶ Show per-part scores</button>
-        <div id="debug-content" class="debug-content hidden"></div>
+      <div id="debug-panel" class="debug-panel">
+        <button type="button" id="btn-toggle-debug" class="debug-toggle-btn" aria-expanded="false">
+          <svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 18l6-6-6-6"/>
+          </svg>
+          Show per-part scores
+        </button>
+        <pre id="debug-content" class="debug-content hidden">(no results yet)</pre>
       </div>
     </section>
-  </main>
+  </section>
 
-  <footer class="app-footer">
-    <span>BoardInspect — offline PCB inspector</span>
-    <button id="btn-start-over" class="btn-ghost btn-sm">Start over</button>
-  </footer>
+</main>
 
-  <script type="module" src="js/main.js"></script>
+<dialog class="dlg" id="confirm-dialog" aria-labelledby="dlg-title">
+  <form method="dialog">
+    <h2 id="dlg-title">Start over?</h2>
+    <p>This clears the reference photo, any parts you have named, and inspection results.</p>
+    <div class="row end">
+      <button type="submit" class="bs" value="cancel">Cancel</button>
+      <button type="submit" class="bp danger" value="confirm">Start over</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+<script type="module" src="/js/main.js?v=4"></script>
 </body>
 </html>

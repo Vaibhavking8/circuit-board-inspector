@@ -11,6 +11,7 @@
 const _state = {
   referenceId: null,         // string | null
   referenceSize: null,       // { width, height } | null
+  referenceImageUrl: null,   // string | null (object URL for Step 2 canvas)
   parts: [],                 // Part[]
   currentStep: 1,            // 1 | 2 | 3
   sensitivity: 50,           // 0-100 (maps to 0.0-1.0)
@@ -45,6 +46,7 @@ function _set(key, value) {
 // ── Getters ─────────────────────────────────────────────────────────────────
 export const getReferenceId       = () => _state.referenceId;
 export const getReferenceSize     = () => _state.referenceSize;
+export const getReferenceImageUrl = () => _state.referenceImageUrl;
 export const getParts             = () => [..._state.parts];
 export const getCurrentStep       = () => _state.currentStep;
 export const getSensitivity       = () => _state.sensitivity;
@@ -53,8 +55,9 @@ export const getResults           = () => [..._state.results];
 export const getJobIds            = () => [..._state.jobIds];
 
 // ── Setters ─────────────────────────────────────────────────────────────────
-export function setReferenceId(id)      { _set('referenceId', id); }
-export function setReferenceSize(size)  { _set('referenceSize', size); }
+export function setReferenceId(id)        { _set('referenceId', id); }
+export function setReferenceSize(size)    { _set('referenceSize', size); }
+export function setReferenceImageUrl(url) { _set('referenceImageUrl', url); }
 export function setParts(parts)         { _set('parts', [...parts]); }
 export function setCurrentStep(step)    { _set('currentStep', step); }
 export function setSensitivity(val)     { _set('sensitivity', val); }
@@ -68,6 +71,7 @@ export function clearJobIds()           { _set('jobIds', []); }
 export function reset() {
   _set('referenceId', null);
   _set('referenceSize', null);
+  _set('referenceImageUrl', null);
   _set('parts', []);
   _set('currentStep', 1);
   _set('sensitivity', 50);

@@ -13,13 +13,13 @@
  * @module annotation-canvas
  */
 
-import { normalizedToPixel } from './coordinate-utils.js';
+import { normalizedToPixel } from './coordinate-utils.js?v=4';
 import {
   getParts, setParts,
   getReferenceSize, getReferenceId,
   getCurrentStep,
   subscribe,
-} from './state.js';
+} from './state.js?v=4';
 
 // ── DOM references ─────────────────────────────────────────────────────────
 const canvas      = document.getElementById('annotation-canvas');
