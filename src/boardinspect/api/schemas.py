@@ -38,11 +38,15 @@ class JobResponse(BaseModel):
 
 class PartResultSchema(BaseModel):
     part_id: str
+    part_name: str = ""   # user-visible label (R1, C3, U1…); empty = use part_id as fallback
     status: str           # "present" | "missing" | "uncertain"
     signals: dict[str, float]
     threshold: float
     margin: float
     inspection_box: tuple[int, int, int, int]
+    # Normalised inspection box [0,1] relative to the original inspection image.
+    # The frontend uses this to draw overlays at any display size.
+    inspection_box_norm: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
     reason: str | None = None
 
 
@@ -55,6 +59,7 @@ class AlignmentInfoSchema(BaseModel):
 class ImageResultResponse(BaseModel):
     status: str           # "ok" | "missing_parts" | "could_not_verify"
     alignment: AlignmentInfoSchema
+    alignment_status: str = "aligned"  # "aligned" | "failed" | "identity"
     part_results: list[PartResultSchema]
     runtime_ms: float
     messages: list[str] = []

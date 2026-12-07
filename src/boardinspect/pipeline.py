@@ -104,19 +104,23 @@ def _scale_transform(
     Works for both 2×3 affine and 3×3 homography matrices.
     """
     t = transform.copy().astype(np.float64)
-    if t.shape == (3, 3):
-        S = np.array([[sx, 0.0, 0.0],
-                      [0.0, sy, 0.0],
+    # Use S · T · S⁻¹ for both affine and homography.
+    # For 2×3 affine, extend to 3×3, apply the formula, then take the top 2 rows.
+    # Only scaling the translation (t[0,2], t[1,2]) is incorrect when the
+    # affine matrix includes rotation/scale — the linear part must also be
+    # transformed by the resolution change.
+    S = np.array([[sx, 0.0, 0.0],
+                  [0.0, sy, 0.0],
+                  [0.0, 0.0, 1.0]], dtype=np.float64)
+    S_inv = np.array([[1.0 / sx, 0.0, 0.0],
+                      [0.0, 1.0 / sy, 0.0],
                       [0.0, 0.0, 1.0]], dtype=np.float64)
-        S_inv = np.array([[1.0 / sx, 0.0, 0.0],
-                          [0.0, 1.0 / sy, 0.0],
-                          [0.0, 0.0, 1.0]], dtype=np.float64)
+    if t.shape == (3, 3):
         return (S @ t @ S_inv).astype(np.float32)
     else:
-        # Affine 2×3: only the translation columns need scaling
-        t[0, 2] *= sx
-        t[1, 2] *= sy
-        return t.astype(np.float32)
+        # Extend 2×3 → 3×3, apply formula, return top 2 rows
+        t3 = np.vstack([t, [0.0, 0.0, 1.0]])
+        return (S @ t3 @ S_inv)[:2].astype(np.float32)
 
 
 def _warp_image(
@@ -505,25 +509,22 @@ def calibrate_reference(
 ) -> ReferenceSetup:
     """Calibrate all parts and return an updated ReferenceSetup.
 
-    Runs the CalibrationEngine against the reference image to produce
-    per-part score distributions and decision thresholds, then returns
-    a new ReferenceSetup with the calibration field populated.
-
-    Args:
-        reference_image:   BGR reference image (uint8, H×W×3).
-        reference_setup:   Setup with annotated parts (calibration may be None).
-        config:            Config instance.
-        progress_callback: Optional callback(part_index, total_parts).
-
-    Returns:
-        New ReferenceSetup with calibration populated.
-
-    Raises:
-        CalibrationError: If a part crop cannot be extracted (image too small,
-                          etc.).
+    Calibration is run on the **comparison-resolution** preprocessed image so
+    that the score distributions match what the pipeline sees at inspection time.
+    If the caller has already preprocessed the image (ndim==2, correct size), it
+    is used directly; otherwise it is preprocessed here.
     """
+    # Preprocess to comparison resolution if the caller passed the raw BGR image.
+    if reference_image.ndim == 3 or (
+        reference_image.ndim == 2
+        and max(reference_image.shape[:2]) != config.comparison.longest_side
+    ):
+        ref_for_cal = preprocess(reference_image, config, stage="comparison")
+    else:
+        ref_for_cal = reference_image
+
     calibration = CALIBRATION_ENGINE.calibrate(
-        reference_image,
+        ref_for_cal,
         reference_setup.parts,
         config,
         progress_callback,

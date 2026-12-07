@@ -1,0 +1,39 @@
+{
+  "source": "Real PCB photographs, taken from fixed camera position on white background.",
+  "licence": "Project demo images — all rights reserved. For evaluation use only.",
+  "reference": "Reference_001.png",
+  "parts": [
+    {"id": "r1",  "name": "R1",  "box": [0.255, 0.085, 0.090, 0.130]},
+    {"id": "r2",  "name": "R2",  "box": [0.455, 0.085, 0.090, 0.130]},
+    {"id": "d1",  "name": "D1",  "box": [0.715, 0.055, 0.085, 0.145]},
+    {"id": "u1",  "name": "U1",  "box": [0.370, 0.210, 0.205, 0.430]},
+    {"id": "c1",  "name": "C1",  "box": [0.195, 0.235, 0.070, 0.165]},
+    {"id": "c2",  "name": "C2",  "box": [0.195, 0.420, 0.070, 0.165]},
+    {"id": "c3",  "name": "C3",  "box": [0.595, 0.310, 0.070, 0.190]},
+    {"id": "sw1", "name": "SW1", "box": [0.735, 0.210, 0.145, 0.430]},
+    {"id": "y1",  "name": "Y1",  "box": [0.360, 0.690, 0.145, 0.185]},
+    {"id": "j1",  "name": "J1",  "box": [0.030, 0.100, 0.100, 0.520]}
+  ],
+  "images": [
+    {
+      "file": "Reference_001.png",
+      "removed_parts": [],
+      "notes": "Complete board — all parts present"
+    },
+    {
+      "file": "Missing_001_C3.png",
+      "removed_parts": ["c3"],
+      "notes": "C3 capacitor missing — small SMD component, bare pads visible"
+    },
+    {
+      "file": "Missing_001_U1.png",
+      "removed_parts": ["u1"],
+      "notes": "U1 IC chip missing — large package, most visible absence"
+    },
+    {
+      "file": "Missing_001_R2_D1.png",
+      "removed_parts": ["r2", "d1"],
+      "notes": "R2 resistor and D1 LED both missing — two-part simultaneous removal"
+    }
+  ]
+}

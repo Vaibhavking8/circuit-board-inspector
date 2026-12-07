@@ -75,33 +75,69 @@ function clearError() {
  * @param {object} result  ImageResultResponse
  */
 function _drawOverlays(ctx, result) {
+  const cw = ctx.canvas.width;
+  const ch = ctx.canvas.height;
+
   for (const pr of result.part_results) {
     if (pr.status === 'present') continue;
 
-    const [bx, by, bw, bh] = pr.inspection_box;
-    const colour = pr.status === 'missing' ? '#c62828' : '#e65100';
+    // Use normalised box to map to the displayed canvas size.
+    // Falls back to the raw pixel box divided by a rough comp-res estimate
+    // if norm box is missing or zero (old API responses).
+    let bx, by, bw, bh;
+    const nb = pr.inspection_box_norm;
+    if (nb && (nb[2] > 0 || nb[3] > 0)) {
+      bx = Math.round(nb[0] * cw);
+      by = Math.round(nb[1] * ch);
+      bw = Math.max(2, Math.round(nb[2] * cw));
+      bh = Math.max(2, Math.round(nb[3] * ch));
+    } else {
+      // Legacy fallback: raw pixel box from comparison resolution (up to 2400px)
+      // Scale it down to the canvas display size.
+      const [rx, ry, rw, rh] = pr.inspection_box;
+      // Estimate comp resolution from the largest raw coord value.
+      const compEst = Math.max(...result.part_results.map(p =>
+        p.inspection_box[0] + p.inspection_box[2]
+      ), 1);
+      const scale = cw / compEst;
+      bx = Math.round(rx * scale);
+      by = Math.round(ry * scale);
+      bw = Math.max(2, Math.round(rw * scale));
+      bh = Math.max(2, Math.round(rh * scale));
+    }
 
-    // Box outline
+    const colour = pr.status === 'missing' ? '#ef4444' : '#f97316';
+    const label  = pr.status === 'missing'
+      ? `✗ ${pr.part_name || pr.part_id}`
+      : `? ${pr.part_name || pr.part_id}`;
+
+    // Semi-transparent fill to show the region
+    ctx.fillStyle = colour.replace(')', ', 0.12)').replace('rgb', 'rgba').replace('#', '');
+    // Use a proper rgba fill:
+    ctx.globalAlpha = 0.15;
+    ctx.fillStyle = colour;
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.globalAlpha = 1.0;
+
+    // Box outline — thick and visible
     ctx.strokeStyle = colour;
-    ctx.lineWidth   = 3;
+    ctx.lineWidth   = Math.max(2, Math.round(cw / 300));
     ctx.strokeRect(bx, by, bw, bh);
 
-    // Label background + text — text ensures the state is communicated
-    // even if the reader cannot distinguish colour (R8.5).
-    const label = pr.status === 'missing'
-      ? `\u2717 ${pr.part_id}`    // ✗ PartName
-      : `? ${pr.part_id}`;
-    ctx.font      = 'bold 14px sans-serif';
-    const tw      = ctx.measureText(label).width;
-    const labelH  = 20;
-
-    // Place the label above the box; if the box is at the top, place below.
-    const labelY = by >= labelH ? by : by + bh;
+    // Label pill
+    ctx.font = `bold ${Math.max(11, Math.round(cw / 60))}px sans-serif`;
+    const tw  = ctx.measureText(label).width;
+    const fh  = Math.max(11, Math.round(cw / 60));
+    const lh  = fh + 6;
+    const lx  = Math.max(0, bx);
+    const ly  = by >= lh + 2 ? by - lh - 2 : by + bh + 2;
 
     ctx.fillStyle = colour;
-    ctx.fillRect(bx, labelY - labelH, tw + 8, labelH);
+    ctx.beginPath();
+    ctx.roundRect?.(lx, ly, tw + 10, lh, 4) ?? ctx.rect(lx, ly, tw + 10, lh);
+    ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(label, bx + 4, labelY - 4);
+    ctx.fillText(label, lx + 5, ly + fh);
   }
 }
 
@@ -139,18 +175,18 @@ function _renderCard(wrapper, result, imageUrl, index) {
 
       <div class="result-body">
         ${missingParts.length > 0 ? `
-          <p style="font-weight:600;color:var(--color-missing);margin-bottom:.5rem">
-            Missing: ${missingParts.map(p => p.part_id).join(', ')}
+          <p style="font-weight:600;color:var(--c-missing);margin-bottom:.5rem">
+            Missing: ${missingParts.map(p => p.part_name || p.part_id).join(', ')}
           </p>
           <ul class="missing-parts-list">
             ${missingParts.map(p => `
               <li class="missing-part-entry">
-                <span class="missing-part-icon" aria-hidden="true">📌</span>
-                <span>${p.part_id}</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+                <span>${p.part_name || p.part_id}</span>
               </li>`).join('')}
           </ul>` : ''}
         ${result.messages?.length ? `
-          <p style="font-size:.8em;color:var(--color-text-muted);margin-top:.5rem">
+          <p style="font-size:.8em;color:var(--c-text-muted);margin-top:.5rem">
             ${result.messages.join(' ')}
           </p>` : ''}
       </div>
@@ -296,9 +332,9 @@ async function reEvaluate() {
     if (!result) { updated.push(result); continue; }
 
     try {
-      const alignStatus = result.alignment?.transform_type === 'identity'
-        ? 'identity'
-        : (result.alignment?.transform_type ?? 'aligned');
+      // alignment_status is now returned directly by the API as one of
+      // "aligned" | "failed" | "identity" — no inference needed.
+      const alignStatus = result.alignment_status ?? 'aligned';
 
       // Retrieve image dimensions from the canvas if available; fall back to
       // a wide-screen default that only affects the inspection_box mapping —

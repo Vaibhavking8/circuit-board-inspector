@@ -79,19 +79,52 @@ def _get_ref(reference_id: str) -> ReferenceState:
     return state
 
 
-def _part_result_to_schema(pr: PartResult) -> PartResultSchema:
+def _part_result_to_schema(
+    pr: PartResult,
+    part_name: str = "",
+    comp_w: int = 0,
+    comp_h: int = 0,
+) -> PartResultSchema:
+    # Compute normalised box so the frontend can draw at any display resolution.
+    bx, by, bw, bh = pr.inspection_box
+    if comp_w > 0 and comp_h > 0:
+        norm_box = (
+            bx / comp_w,
+            by / comp_h,
+            bw / comp_w,
+            bh / comp_h,
+        )
+    else:
+        norm_box = (0.0, 0.0, 0.0, 0.0)
+
     return PartResultSchema(
         part_id=pr.part_id,
+        part_name=part_name or pr.part_id,
         status=pr.status.value,
         signals=pr.signals,
         threshold=pr.threshold,
         margin=pr.margin,
         inspection_box=pr.inspection_box,
+        inspection_box_norm=norm_box,
         reason=pr.reason,
     )
 
 
-def _image_result_to_response(ir: ImageResult) -> ImageResultResponse:
+def _image_result_to_response(
+    ir: ImageResult,
+    part_names: dict[str, str] | None = None,
+    comp_w: int = 0,
+    comp_h: int = 0,
+) -> ImageResultResponse:
+    # Derive the RegistrationStatus string from the alignment info.
+    if ir.alignment.strategy == "identity" or ir.alignment.transform_type.value == "identity":
+        align_status = "identity"
+    elif ir.status.value == "could_not_verify" and len(ir.part_results) == 0:
+        align_status = "failed"
+    else:
+        align_status = "aligned"
+
+    names = part_names or {}
     return ImageResultResponse(
         status=ir.status.value,
         alignment=AlignmentInfoSchema(
@@ -99,7 +132,11 @@ def _image_result_to_response(ir: ImageResult) -> ImageResultResponse:
             transform_type=ir.alignment.transform_type.value,
             quality=ir.alignment.quality,
         ),
-        part_results=[_part_result_to_schema(pr) for pr in ir.part_results],
+        alignment_status=align_status,
+        part_results=[
+            _part_result_to_schema(pr, names.get(pr.part_id, ""), comp_w, comp_h)
+            for pr in ir.part_results
+        ],
         runtime_ms=ir.runtime_ms,
         messages=ir.messages,
     )
@@ -200,8 +237,15 @@ async def start_calibrate(reference_id: str, request: Request):
         def _progress(idx: int, total_parts: int) -> None:
             JOBS.set_progress(job_id, idx / max(total_parts, 1))
 
+        # Calibrate at comparison resolution — the same resolution the
+        # pipeline uses when scoring signals during inspection.  Running at
+        # the raw reference resolution would give different score
+        # distributions from what the pipeline sees, producing bad thresholds.
+        from boardinspect.imaging.preprocess import preprocess as _preprocess
+        ref_at_comp = _preprocess(state.image_array, config, stage="comparison")
+
         updated_setup = calibrate_reference(
-            state.image_array, state.setup, config, _progress
+            ref_at_comp, state.setup, config, _progress
         )
         with _lock:
             _references[reference_id] = dataclasses.replace(state, setup=updated_setup)
@@ -243,7 +287,18 @@ async def start_inspect(
                 last_inspection_result=result,
                 last_inspection_array=insp_arr,
             )
-        resp = _image_result_to_response(result)
+
+        # Build part name lookup {part_id → part_name} and compute
+        # comparison resolution so the frontend can place boxes correctly.
+        part_names = {p.id: p.name for p in state.setup.parts}
+        ref_h, ref_w = state.image_array.shape[:2]
+        longest = max(ref_h, ref_w)
+        comp_longest = config.comparison.longest_side
+        scale = comp_longest / longest if longest > 0 else 1.0
+        comp_w = max(1, round(ref_w * scale))
+        comp_h = max(1, round(ref_h * scale))
+
+        resp = _image_result_to_response(result, part_names, comp_w, comp_h)
         JOBS.set_complete(job_id, resp.model_dump())
 
     JOBS.run_in_background(job_id, _run)
@@ -298,7 +353,18 @@ async def re_evaluate_endpoint(
         for pr in body.part_results
     ]
 
-    alignment_status = RegistrationStatus(body.alignment_status)
+    # Map the alignment_status string to RegistrationStatus.
+    # The client sends one of "aligned", "failed", "identity".
+    # Guard against legacy or incorrect values so we never crash.
+    _status_map = {
+        "aligned":  RegistrationStatus.Aligned,
+        "failed":   RegistrationStatus.Failed,
+        "identity": RegistrationStatus.Identity,
+    }
+    alignment_status = _status_map.get(
+        str(body.alignment_status).lower(),
+        RegistrationStatus.Aligned,   # safe fallback: re-evaluate as if aligned
+    )
 
     new_prs, new_status = re_evaluate(
         stored_prs,
@@ -312,7 +378,15 @@ async def re_evaluate_endpoint(
     )
 
     return ReEvaluateResponse(
-        part_results=[_part_result_to_schema(pr) for pr in new_prs],
+        part_results=[
+            _part_result_to_schema(
+                pr,
+                {p.id: p.name for p in state.setup.parts}.get(pr.part_id, ""),
+                body.inspection_width,
+                body.inspection_height,
+            )
+            for pr in new_prs
+        ],
         status=new_status.value,
     )
 

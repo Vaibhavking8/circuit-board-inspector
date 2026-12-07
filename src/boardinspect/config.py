@@ -23,12 +23,15 @@ class RegistrationConfig:
     cascade_order: list[str] = field(
         default_factory=lambda: [
             "skip_if_aligned",
-            "ecc_euclidean",
             "ecc_affine",
+            "ecc_euclidean",
             "orb_homography",
         ]
     )
-    """Order in which alignment strategies are tried."""
+    """Order in which alignment strategies are tried.
+    Affine runs before Euclidean because real-world photos often have a small
+    scale difference (~1-3%) that Euclidean cannot correct. Affine handles
+    rotation, translation AND scale, so it is strictly more capable."""
     ecc_max_iterations: int = 50
     """Maximum ECC iterations before declaring non-convergence."""
     ecc_epsilon: float = 1e-3
@@ -58,16 +61,18 @@ class ComparisonConfig:
     """Parameters for the per-part comparison stage."""
     longest_side: int = 2400
     """Resize the image so its longest side is this many pixels for comparison. [EXPERIMENT]"""
-    search_window_padding_fraction: float = 0.5
-    """Pad the search window by this fraction of the box dimensions on each side."""
+    search_window_padding_fraction: float = 0.8
+    """Pad the search window by this fraction of the box dimensions on each side.
+    Larger values handle more residual misalignment after registration."""
     search_window_neighbour_limit_fraction: float = 0.5
     """Cap the search window half-width at this fraction of the nearest-neighbour distance."""
     signals_enabled: list[str] = field(default_factory=lambda: ["template", "edge"])
     """Signals to compute and combine for the presence score."""
     signal_weights: dict[str, float] = field(
-        default_factory=lambda: {"template": 1.0, "edge": 1.0}
+        default_factory=lambda: {"template": 1.5, "edge": 1.0}
     )
-    """Weight for each signal when computing the combined score."""
+    """Weight for each signal. Template match is weighted higher as it is the
+    primary discriminator; edge provides illumination-invariant confirmation."""
     template_method: str = "TM_CCOEFF_NORMED"
     """OpenCV matchTemplate method name (without cv2. prefix)."""
     subpixel_refinement: bool = False
@@ -94,10 +99,12 @@ class PreprocessingConfig:
 @dataclass
 class DecisionConfig:
     """Parameters for the per-part presence/absence decision."""
-    uncertain_margin: float = 0.1
-    """Scores within this margin of the threshold are marked Uncertain."""
-    border_fraction: float = 0.05
-    """Parts whose aligned box falls within this fraction of the image border → Uncertain."""
+    uncertain_margin: float = 0.08
+    """Scores within this margin of zero (after threshold shift) are marked Uncertain.
+    Reduced from 0.1 so parts with moderate scores are not swallowed by the band."""
+    border_fraction: float = 0.03
+    """Parts whose aligned box falls within this fraction of the image border → Uncertain.
+    Reduced from 0.05 to avoid flagging legitimate near-edge parts."""
     sensitivity_min: float = 0.0
     """Minimum user-facing sensitivity (most lenient)."""
     sensitivity_max: float = 1.0
@@ -111,22 +118,29 @@ class DecisionConfig:
 @dataclass
 class CalibrationConfig:
     """Parameters for synthetic-augmentation calibration."""
-    sample_count: int = 20
-    """Number of augmented samples generated per part per condition (present/absent)."""
-    shift_px: int = 5
-    """Maximum pixel shift in each direction during augmentation."""
+    sample_count: int = 30
+    """Number of augmented samples generated per part per condition (present/absent).
+    More samples give more stable distribution estimates."""
+    shift_px: int = 8
+    """Maximum pixel shift in each direction during augmentation.
+    Covers residual alignment error from ECC at comparison resolution."""
     rotation_degrees: float = 3.0
     """Maximum rotation in degrees during augmentation."""
-    brightness: float = 0.20
-    """Brightness variation as a fraction (±20 %)."""
-    contrast: float = 0.20
-    """Contrast variation as a fraction (±20 %)."""
-    noise_std: float = 5.0
+    brightness: float = 0.30
+    """Brightness variation as a fraction (±30%) — covers real-world lighting differences."""
+    contrast: float = 0.25
+    """Contrast variation as a fraction (±25%)."""
+    noise_std: float = 8.0
     """Standard deviation of additive Gaussian noise."""
     blur_kernel: int = 3
     """Mild blur kernel applied to some augmented samples."""
     threshold_margin: float = 0.05
     """Required separation margin between present/absent score distributions."""
+    threshold_bias: float = 0.25
+    """How far to place the threshold between absent mean and present mean.
+    0.5 = midpoint; lower values (e.g. 0.25) place it closer to the absent
+    distribution, reducing false alarms at the cost of some missed detections.
+    This is the main knob for trading off precision vs recall."""
 
 
 @dataclass

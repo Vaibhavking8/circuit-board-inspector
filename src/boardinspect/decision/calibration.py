@@ -260,7 +260,7 @@ class CalibrationEngine:
                     "absent": SignalStats(mean=a_mean, std=a_std),
                 }
 
-                midpoint = (p_mean + a_mean) / 2.0
+                midpoint = a_mean + cal_cfg.threshold_bias * (p_mean - a_mean)
                 thresholds.append(midpoint)
 
                 # Reliability: present distribution must clearly exceed absent
